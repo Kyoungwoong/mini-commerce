@@ -7,3 +7,8 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+member-service:
+  base-url: http://localhost:8081
+  connect-timeout: 1s
+  read-timeout: 2s

@@ -1,4 +1,4 @@
-package com.minicommerce.commerce.member.domain
+package com.minicommerce.member.domain
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity

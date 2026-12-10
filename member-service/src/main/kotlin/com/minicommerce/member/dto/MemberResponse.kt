@@ -1,6 +1,6 @@
-package com.minicommerce.commerce.member.dto
+package com.minicommerce.member.dto
 
-import com.minicommerce.commerce.member.domain.Member
+import com.minicommerce.member.domain.Member
 
 data class MemberResponse(
     val memberId: Long,

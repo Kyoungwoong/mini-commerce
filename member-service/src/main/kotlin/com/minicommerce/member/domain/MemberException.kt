@@ -1,4 +1,4 @@
-package com.minicommerce.commerce.member.domain
+package com.minicommerce.member.domain
 
 sealed class MemberException(
     val errorCode: MemberErrorCode,

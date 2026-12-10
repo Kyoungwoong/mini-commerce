@@ -1,7 +1,5 @@
 package com.minicommerce.commerce.payment
 
-import com.minicommerce.commerce.member.domain.Member
-import com.minicommerce.commerce.member.infrastructure.MemberRepository
 import com.minicommerce.commerce.notification.infrastructure.NotificationRepository
 import com.minicommerce.commerce.order.domain.Order
 import com.minicommerce.commerce.order.domain.OrderItem
@@ -32,7 +30,6 @@ class PaymentApiIntegrationTest(
     @Autowired private val mockMvc: MockMvc,
     @Autowired private val paymentRepository: PaymentRepository,
     @Autowired private val orderRepository: OrderRepository,
-    @Autowired private val memberRepository: MemberRepository,
     @Autowired private val notificationRepository: NotificationRepository,
 ) {
 
@@ -45,7 +42,6 @@ class PaymentApiIntegrationTest(
         notificationRepository.deleteAll()
         paymentRepository.deleteAll()
         orderRepository.deleteAll()
-        memberRepository.deleteAll()
     }
 
     @Test
@@ -185,16 +181,9 @@ class PaymentApiIntegrationTest(
     }
 
     private fun saveOrder(): Order {
-        val member = memberRepository.save(
-            Member(
-                email = "buyer@example.com",
-                name = "buyer",
-            ),
-        )
-
         return orderRepository.save(
             Order(
-                memberId = member.id,
+                memberId = BUYER_MEMBER_ID,
                 items = listOf(
                     OrderItem(
                         productId = 1,
@@ -226,4 +215,9 @@ class PaymentApiIntegrationTest(
           "orderId": $orderId
         }
     """.trimIndent()
+
+    companion object {
+        // Member lives in member-service now; an order only keeps the member ID.
+        private const val BUYER_MEMBER_ID = 1L
+    }
 }

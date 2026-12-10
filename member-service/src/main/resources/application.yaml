@@ -1,0 +1,23 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: member-service
+  datasource:
+    # Member data lives in its own database. commerce-monolith never connects here.
+    # Requires the local H2 TCP server (see docs/adr/0009-extract-member-service.md).
+    url: jdbc:h2:tcp://localhost/~/mini-commerce-member
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
