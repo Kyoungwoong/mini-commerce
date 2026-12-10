@@ -1,12 +1,12 @@
-package com.minicommerce.commerce.member.application
+package com.minicommerce.member.application
 
-import com.minicommerce.commerce.member.domain.DuplicateMemberEmailException
-import com.minicommerce.commerce.member.domain.Member
-import com.minicommerce.commerce.member.domain.MemberNotFoundException
-import com.minicommerce.commerce.member.dto.MemberResponse
-import com.minicommerce.commerce.member.dto.MockLoginResponse
-import com.minicommerce.commerce.member.dto.SignupMemberRequest
-import com.minicommerce.commerce.member.infrastructure.MemberRepository
+import com.minicommerce.member.domain.DuplicateMemberEmailException
+import com.minicommerce.member.domain.Member
+import com.minicommerce.member.domain.MemberNotFoundException
+import com.minicommerce.member.dto.MemberResponse
+import com.minicommerce.member.dto.MockLoginResponse
+import com.minicommerce.member.dto.SignupMemberRequest
+import com.minicommerce.member.infrastructure.MemberRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 

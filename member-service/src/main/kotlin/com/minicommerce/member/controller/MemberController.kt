@@ -1,10 +1,10 @@
-package com.minicommerce.commerce.member.controller
+package com.minicommerce.member.controller
 
-import com.minicommerce.commerce.member.application.MemberService
-import com.minicommerce.commerce.member.dto.LoginMemberRequest
-import com.minicommerce.commerce.member.dto.MemberResponse
-import com.minicommerce.commerce.member.dto.MockLoginResponse
-import com.minicommerce.commerce.member.dto.SignupMemberRequest
+import com.minicommerce.member.application.MemberService
+import com.minicommerce.member.dto.LoginMemberRequest
+import com.minicommerce.member.dto.MemberResponse
+import com.minicommerce.member.dto.MockLoginResponse
+import com.minicommerce.member.dto.SignupMemberRequest
 import com.minicommerce.common.response.ApiResponse
 import jakarta.validation.Valid
 import org.springframework.web.bind.annotation.GetMapping

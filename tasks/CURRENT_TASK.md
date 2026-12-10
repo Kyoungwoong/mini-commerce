@@ -1,183 +1,106 @@
 # CURRENT TASK
 
 ## Phase
-
-Phase 2-5 - Mini Commerce Domain in Monolith: Notification (Synchronous Baseline)
+Phase 3-1 - Extract Member Service from Modular Monolith
 
 ## Goal
+Extract the existing Member domain into exactly one independently runnable `member-service`, then replace the monolith's direct member-repository access with synchronous REST calls. Preserve existing business behavior while demonstrating the first cross-process failure mode.
 
-Add a minimal Notification domain to `commerce-monolith` and observe the consequences of a synchronous, in-process notification call after a successful Fake Payment.
+## Verified Starting Point (main)
+- `settings.gradle.kts` currently includes `common` and `commerce-monolith` only.
+- `commerce-monolith` contains Member, Product, Order, Payment, and Notification packages.
+- `OrderService.create()` and `OrderService.findAllByMemberId()` directly call `MemberRepository.existsById()`.
+- Existing Member HTTP APIs: `POST /api/v1/members`, `GET /api/v1/members/{memberId}`, `POST /api/v1/members/login` (mock login).
+- `MemberDataInitializer` seeds `hiro@example.com` outside the test profile.
+- The monolith's current dev database is H2 TCP at `jdbc:h2:tcp://localhost/~/mini-commerce` (inspect the actual local H2 server requirement before changing config).
+- `commerce-monolith` is the only executable application; `common` is a library.
 
-**Learning order:** implement a simple baseline -> reproduce coupling/latency in tests -> document observations -> introduce a solution only in a later task when justified.
-
-This task is **not** microservice extraction and **not** Kafka integration.
-
-## Context / Prerequisites
-
-- Existing Gradle modules: `common`, `commerce-monolith`.
-- Existing domains: Member, Product, Order, Fake Payment.
-- Only `commerce-monolith` is executable; domains currently share one application and database.
-- Fake Payment may already have been refactored to hide simulated approval/failure behind a server-side fake gateway. **Inspect current code first and preserve that design.** Do not reintroduce `shouldFail` as a public request field.
-- If the Order/Payment changes are not on the target branch or do not build, report the blocker before implementing.
-- Before coding, read `AGENTS.md`, `docs/ROADMAP.md`, `tasks/CURRENT_TASK.md`, `docs/CODE_REVIEW_RULES.md`, and the existing Order/Payment sources and tests.
+## Learning Questions
+1. What changes when an in-process repository call becomes an HTTP request?
+2. Can Order access Member's database or JPA entity after extraction? It must not.
+3. What happens if member-service is down, times out, or returns 404?
+4. How do separate transactions and test fixtures affect the build?
 
 ## Scope
+Allowed:
+- Add `member-service` as a new Gradle Kotlin DSL Spring Boot executable module.
+- Move (not duplicate) member controller, DTO, application, domain, persistence, initialization, tests, and member-specific errors to the new module; preserve HTTP behavior.
+- Change `commerce-monolith` minimally to replace Member repository/entity usage with a `MemberClient`/small interface backed by Spring `RestClient`.
+- Change monolith integration tests that currently persist Member entities directly. Add focused member-service tests and HTTP client behavior tests.
+- Small compatible changes to shared response/error handling, configuration and Gradle files if needed.
+- Document a small ADR and record results / unresolved problems.
 
-Allowed changes:
+Not allowed:
+- Extract Product, Order, Payment, or Notification services.
+- Have the monolith access the member-service DB (directly, via JPA, shared DB tables, or foreign keys).
+- Change Payment, Order, Notification business rules unrelated to member validation.
 
-- `commerce-monolith/src/main/**` for the Notification domain and a minimal Payment integration point.
-- `commerce-monolith/src/test/**` for happy-path, error, rollback, and latency experiments.
-- `common/**` and Gradle files only for small, justified, backward-compatible changes.
-
-Keep existing Member/Product/Order behavior unchanged except for a strictly necessary minimal integration adjustment. Do not create new Gradle modules.
-
-## Domain Responsibilities
-
-- Payment decides **when** a notification is required: only after a Fake Payment is **approved**.
-- Notification records a payment-approved notification **synchronously** in the existing database.
-- A stored record is **not** proof that a real SMS, email, push, or network notification was delivered. Use a truthful name/status (e.g., `RECORDED` or no delivery status); do not claim `SENT`.
-- Notification must not contain PG credentials, personal contact information, or real sending behavior.
-
-Suggested package (adapt to the repository's actual conventions):
-
+## Required Architecture
 ```text
-com.minicommerce.commerce.notification
-  controller/
-  dto/
-  application/
-  domain/
-  infrastructure/
+Client ---> commerce-monolith:8080 ---> MemberClient (RestClient)
+                 |                           |
+                 |                           +-- HTTP GET /api/v1/members/{memberId}
+                 |                                       |
+                 v                                       v
+           commerce DB                            member-service:8081
+                                                          |
+                                                          v
+                                                      member DB
 ```
+- `common` may remain a dependency of both processes for response/error contracts. Do not share JPA `Member` entities or repository interfaces.
+- Use distinct data stores. For local development, because the repo currently uses H2 TCP, you may preserve that operating model **with separate DB paths** (e.g. `~/mini-commerce` vs `~/mini-commerce-member`). Inspect `application-test.yaml`; tests must not unexpectedly require the external TCP server.
+- Do not silently delete or migrate existing `~/mini-commerce` data. Document how member records are populated in the new DB and that old H2 member rows are not authoritative after separation.
+- Static member-service URL in config (`http://localhost:8081` by default), NOT service discovery.
+- Explicit, configurable connection and response timeouts. Do not introduce retry/circuit-breaker yet.
 
-Suggested minimal persisted fields:
+## Functional Requirements
+1. `member-service` launches independently (suggested port 8081), preserves existing signup, member lookup, and mock-login API contracts; seed data only in appropriate development profiles as before.
+2. `commerce-monolith` continues to launch independently (suggested port 8080), with existing Product/Order/Payment/Notification behavior intact.
+3. On `OrderService.create()` and `findAllByMemberId()`, replace direct `MemberRepository` access with a remote member lookup via `MemberClient` or equivalent small abstraction.
+4. Map HTTP 404 from member-service to existing `MEMBER_NOT_FOUND` behavior. Distinguish connectivity errors, timeouts and upstream 5xx from `MEMBER_NOT_FOUND`: return an appropriate service-unavailable response (prefer HTTP 503, `MEMBER_SERVICE_UNAVAILABLE`) using existing common response format. Never return 'member not found' just because the service is down.
+5. Do not decrease product stock or create an order if member validation fails (404 or service unavailable). Keep all existing local Order transactions; explain why the remote Member request is not part of the local DB transaction.
+6. Avoid eager remote calls at application startup so that monolith can boot even when member-service is temporarily down.
+7. Preserve existing Member API functionality in the NEW service; the monolith is not required to proxy `/api/v1/members` in this task.
 
-```text
-id
-memberId
-orderId
-type = PAYMENT_APPROVED
-message
-createdAt
-```
-
-## API
-
-Do not create a public API for triggering notification creation. Creation is invoked only from Payment business logic.
-
-For inspection, expose one read-only API:
-
-```http
-GET /api/v1/notifications?memberId=1
-```
-
-Example response (IDs and time are illustrative; use the existing common response type):
-
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "notificationId": 1,
-      "memberId": 1,
-      "orderId": 1,
-      "type": "PAYMENT_APPROVED",
-      "message": "주문 1의 결제가 승인되었습니다."
-    }
-  ]
-}
-```
-
-Use appropriate DTOs; do not return JPA entities directly. Follow existing API validation/error conventions. No pagination required for this small learning phase; document the limitation.
-
-## Functional Flow
-
-```text
-POST /api/v1/payments
-  -> existing fake gateway returns approval
-  -> persist Payment APPROVED
-  -> change Order to PAID
-  -> call NotificationService.recordPaymentApproved(...) directly
-  -> persist Notification record
-  -> return payment response
-```
-
-When fake payment is rejected, preserve the existing Payment/Order failure handling and **do not** record a payment-approved notification.
-
-## Transaction and Failure Experiment
-
-For this phase, **intentionally use the existing synchronous in-process call inside the payment transaction boundary** where the current code permits it. Do not introduce async or `afterCommit` processing yet.
-
-Document and demonstrate the current coupling, not an imaginary distributed message loss:
-
-1. **Happy path:** approval updates Payment/Order and creates one Notification record.
-2. **Business rejection:** Fake Payment failure updates its business state according to current design, creates no approved notification, and must not be treated as a notification system error.
-3. **Notification exception:** simulate an unchecked exception thrown by the notification collaborator in an **automated test**. For a shared default transaction, this should roll back the new Payment approval and Order status change. Assert database state (Order remains payable, no newly approved Payment). If the current code behaves differently, report the actual transaction boundary and reason; do not silently weaken assertions.
-4. **Notification latency:** simulate a slow notification collaborator using test-only stubs/mocks or test configuration. Demonstrate that synchronous notification completion delays the payment request; avoid production delay code and flaky tight timing thresholds.
-
-**Important distinctions:**
-
-- The Order-creation transaction was committed in an earlier HTTP request. A failure in a later Payment request must not be described as rolling back the original order creation or stock reduction.
-- Persisting a notification row in the same DB is not external delivery, and testing a thrown exception here is not equivalent to Kafka message loss.
-- Do not swallow notification exceptions in this baseline. We want to observe the coupling and capture evidence before redesigning it.
-
-## Tests (minimum)
-
-- Approved payment -> Payment APPROVED, Order PAID, one notification for the right member/order.
-- Failed/rejected fake payment -> no approval notification; existing failed-payment behavior preserved.
-- Notification read endpoint -> registered record is returned using common response wrapper.
-- Notification throws unchecked exception -> rollback of approval changes within the actual payment transaction; no success response.
-- Existing Order/Payment/Member/Product tests still pass.
-- One clear experiment or test showing synchronous latency impact; report method and observation.
-
-Use current project test conventions (JUnit, MockK/Mockito, integration tests, etc.). Avoid adding a new test library merely for convenience.
+## Tests & Experiments
+- Member API tests (signup, lookup, mock login, duplicate email, invalid requests) pass in `member-service`.
+- Existing Order tests use isolated/fake member lookup rather than old `MemberRepository`, and still validate order creation and stock behavior.
+- Focused HTTP client tests cover member 200, 404, timeout/connection failure/5xx mapping. Use existing Spring testing facilities where possible; don't add a large dependency stack.
+- End-to-end manual smoke check: start both services, register or use a member on member-service, create order via monolith.
+- Stop member-service, send a new order request, capture response, logs and confirm no new order / no stock decrease; restart and verify recovery. Don't add retries or fallbacks during this experiment.
+- Document running both processes and the separate DB setup.
 
 ## Do Not
-
-- No `notification-service` or new Gradle module.
-- No REST/gRPC service-to-service calls for Notification yet.
-- No email, SMS, push provider or production credentials.
-- No Kafka, RabbitMQ, Outbox, Saga, CQRS, Event Sourcing, Redis, Eureka, Gateway, Load Balancer, Docker Compose, or new infrastructure.
-- No `@Async`, coroutines, Spring events, scheduled retries, circuit breakers, or `REQUIRES_NEW`/`afterCommit` as a premature solution.
-- No publicly accessible `shouldFail`, `delayMs`, `simulateError`, or debugging endpoints for injecting notification failures.
-- No sweeping changes to Payment, Order, or the fake PG abstraction.
+- No API Gateway, Custom Load Balancer, Eureka, Kafka, Redis, Saga, Outbox, CQRS, Event Sourcing, gRPC, Docker Compose, Kubernetes, @Async, Resilience4j, or premature circuit breaker.
+- No new auth design/JWT; mock login remains explicitly non-production.
+- No blanket catch that turns server failures into `MEMBER_NOT_FOUND`.
+- Do not change `docs/ROADMAP.md` merely to align implementation if the roadmap already covers Phase 3.
 
 ## Verification
-
-Run:
-
 ```bash
 ./gradlew test
 ./gradlew build
+./gradlew :member-service:bootRun
+./gradlew :commerce-monolith:bootRun
 ```
-
-If the project supports running the app, verify:
-
-1. Create member and product (or use existing test fixtures).
-2. Create order.
-3. Approve Fake Payment via the **current** supported API.
-4. Query `GET /api/v1/notifications?memberId={memberId}`.
-5. Confirm the notification record matches the paid order.
-
-For failure and latency experiments, prefer tests rather than publicly exposed switches.
+Run bootRun commands in separate terminals; ensure the documented H2 server prerequisite is satisfied if retaining H2 TCP mode. Manually check successful and failing HTTP flows.
 
 ## Done When
-
-- Direct in-process Notification call happens after payment approval.
-- Notification is persisted and queryable; its status does not falsely claim external delivery.
-- Failed business payment does not create an approval notification.
-- A test reproduces and documents notification-failure transaction coupling.
-- Latency effect is demonstrated without production fault-injection endpoints.
-- Existing functionality remains intact, tests and build pass.
-- No infrastructure/future phase is introduced.
-- The report distinguishes observed results from unverified assumptions and captures problems to revisit after service separation.
+- `member-service` is runnable and owns Member persistence.
+- `commerce-monolith` has NO direct Member JPA/repository access and calls the member-service over REST.
+- Two services use distinct database paths.
+- Member 404 and service outage are distinguishable.
+- Existing tests adapted, new tests pass and build succeeds.
+- A service-down experiment produces concrete logs/response evidence for blog post 5.
+- Changed files, test results, actual constraints, architecture decision and problems deferred are reported in Korean.
 
 ## Report Format
-
-```text
+```
 Summary
 Changed files
-Verification (commands and results)
-Observed coupling / failure / latency
+Verification (commands and actual results)
+Architecture before/after
+Failure experiment (404 vs connection failure vs timeout)
 Not done / risks
 Next suggested task
 ```

@@ -5,3 +5,4 @@ rootProject.name = "mini-commerce"
 
 include("common")
 include("commerce-monolith")
+include("member-service")

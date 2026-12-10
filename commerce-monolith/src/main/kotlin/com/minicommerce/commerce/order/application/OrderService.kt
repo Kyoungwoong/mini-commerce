@@ -1,7 +1,5 @@
 package com.minicommerce.commerce.order.application
 
-import com.minicommerce.commerce.member.domain.MemberNotFoundException
-import com.minicommerce.commerce.member.infrastructure.MemberRepository
 import com.minicommerce.commerce.order.domain.InvalidOrderQuantityException
 import com.minicommerce.commerce.order.domain.Order
 import com.minicommerce.commerce.order.domain.OrderItem
@@ -9,25 +7,32 @@ import com.minicommerce.commerce.order.domain.OrderNotFoundException
 import com.minicommerce.commerce.order.dto.CreateOrderRequest
 import com.minicommerce.commerce.order.dto.OrderResponse
 import com.minicommerce.commerce.order.dto.OrderSummaryResponse
+import com.minicommerce.commerce.order.infrastructure.MemberClient
 import com.minicommerce.commerce.order.infrastructure.OrderRepository
 import com.minicommerce.commerce.product.domain.ProductNotFoundException
 import com.minicommerce.commerce.product.infrastructure.ProductRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
 @Service
 class OrderService(
     private val orderRepository: OrderRepository,
-    private val memberRepository: MemberRepository,
+    private val memberClient: MemberClient,
     private val productRepository: ProductRepository,
+    private val transactionTemplate: TransactionTemplate,
 ) {
 
-    @Transactional
+    // Not @Transactional on purpose. The remote member check runs first, with no DB transaction open,
+    // so a slow member-service does not hold a DB connection. It could not join our transaction anyway:
+    // a local rollback cannot undo anything in member-service.
     fun create(request: CreateOrderRequest): OrderResponse {
-        if (!memberRepository.existsById(request.memberId)) {
-            throw MemberNotFoundException()
-        }
+        memberClient.verifyMemberExists(request.memberId)
 
+        return checkNotNull(transactionTemplate.execute { createOrder(request) })
+    }
+
+    private fun createOrder(request: CreateOrderRequest): OrderResponse {
         val orderItems = request.items.map { itemRequest ->
             if (itemRequest.quantity <= 0) {
                 throw InvalidOrderQuantityException()
@@ -64,11 +69,9 @@ class OrderService(
         return OrderResponse.from(order)
     }
 
-    @Transactional(readOnly = true)
+    // Same reason as create(): check the member before any DB work. The repository query runs in its own read transaction.
     fun findAllByMemberId(memberId: Long): List<OrderSummaryResponse> {
-        if (!memberRepository.existsById(memberId)) {
-            throw MemberNotFoundException()
-        }
+        memberClient.verifyMemberExists(memberId)
 
         return orderRepository.findAllByMemberIdOrderByIdAsc(memberId)
             .map(OrderSummaryResponse::from)

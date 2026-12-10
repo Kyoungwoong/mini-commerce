@@ -1,7 +1,5 @@
 package com.minicommerce.commerce.notification
 
-import com.minicommerce.commerce.member.domain.Member
-import com.minicommerce.commerce.member.infrastructure.MemberRepository
 import com.minicommerce.commerce.notification.application.NotificationService
 import com.minicommerce.commerce.notification.infrastructure.NotificationRepository
 import com.minicommerce.commerce.order.domain.Order
@@ -45,7 +43,6 @@ class PaymentNotificationCouplingTest(
     @Autowired private val notificationRepository: NotificationRepository,
     @Autowired private val paymentRepository: PaymentRepository,
     @Autowired private val orderRepository: OrderRepository,
-    @Autowired private val memberRepository: MemberRepository,
 ) {
 
     @MockitoBean
@@ -59,7 +56,6 @@ class PaymentNotificationCouplingTest(
         notificationRepository.deleteAll()
         paymentRepository.deleteAll()
         orderRepository.deleteAll()
-        memberRepository.deleteAll()
         given(fakePaymentGateway.pay(anyLong(), anyLong())).willReturn(FakePaymentResult.approved())
     }
 
@@ -114,15 +110,18 @@ class PaymentNotificationCouplingTest(
     }.andReturn().response.status
 
     private fun saveOrder(): Order {
-        val member = memberRepository.save(Member(email = "buyer@example.com", name = "buyer"))
-
         return orderRepository.save(
             Order(
-                memberId = member.id,
+                memberId = BUYER_MEMBER_ID,
                 items = listOf(
                     OrderItem(productId = 1, productName = "Keyboard", orderPrice = 30000, quantity = 2),
                 ),
             ),
         )
+    }
+
+    companion object {
+        // Member lives in member-service now; an order only keeps the member ID.
+        private const val BUYER_MEMBER_ID = 1L
     }
 }
