@@ -9,6 +9,7 @@ import com.minicommerce.commerce.product.infrastructure.ProductRepository
 import org.hamcrest.Matchers.`is`
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.BDDMockito.willAnswer
 import org.mockito.BDDMockito.willThrow
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -19,6 +20,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.ResourceAccessException
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -129,6 +131,20 @@ class OrderApiIntegrationTest(
 
         assertTrue(orderRepository.findAll().isEmpty())
         assertEquals(10, productRepository.findById(product.id).orElseThrow().stockQuantity)
+    }
+
+    @Test
+    fun `member check runs before the order DB transaction starts`() {
+        val product = saveProduct(stockQuantity = 10)
+        var transactionActiveDuringMemberCheck: Boolean? = null
+        willAnswer {
+            transactionActiveDuringMemberCheck = TransactionSynchronizationManager.isActualTransactionActive()
+            null
+        }.given(memberClient).verifyMemberExists(MEMBER_ID)
+
+        createOrder(MEMBER_ID, product.id, quantity = 2)
+
+        assertEquals(false, transactionActiveDuringMemberCheck)
     }
 
     @Test

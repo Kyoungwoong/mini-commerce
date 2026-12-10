@@ -28,15 +28,18 @@ We want to see what changes when that in-process repository call becomes a netwo
 | member-service result | monolith response |
 |---|---|
 | 200 | continue |
-| 404 | 404 `MEMBER_NOT_FOUND` |
+| 404 with body `error.code = MEMBER_NOT_FOUND` | 404 `MEMBER_NOT_FOUND` |
+| 404 without that code (wrong URL or route) | 503 `MEMBER_SERVICE_UNAVAILABLE` |
 | connection refused, timeout, 5xx, other errors | 503 `MEMBER_SERVICE_UNAVAILABLE` |
 
-  "Service down" must never be reported as "member not found": the monolith simply does not know.
+  "Service down" or "wrong address" must never be reported as "member not found": the monolith simply does not know.
 - The member check runs first in `create()`, before any stock change, so a failed check leaves no local changes.
 
 ## Why the remote call is not part of the Order transaction
 
-`@Transactional` on `OrderService.create()` covers only the monolith's database connection. The HTTP request to member-service is a separate process with its own transaction that has already committed (or never started) by the time we get the response. A local rollback cannot undo anything there, and member-service cannot join our transaction. The member check is therefore only a precondition read, not part of an atomic unit.
+A DB transaction covers only the monolith's database connection. The HTTP request to member-service is a separate process with its own transaction that has already committed (or never started) by the time we get the response. A local rollback cannot undo anything there, and member-service cannot join our transaction. The member check is therefore only a precondition read, not part of an atomic unit.
+
+So `OrderService.create()` is not `@Transactional`. It calls member-service first, with no transaction open, and then opens the order transaction with `TransactionTemplate` for the stock and order writes. Otherwise a slow member-service would hold a DB connection for up to connect + read timeout on every order, and enough slow requests would exhaust the connection pool for every other API.
 
 ## Local setup
 
@@ -72,7 +75,7 @@ Negative / trade-offs:
 
 - Every order creation and order listing now depends on member-service being up. If it is down, ordering stops (503).
 - A network round trip and timeouts are added to each call.
-- The HTTP call happens inside the open Order DB transaction, so a slow member-service also holds a DB transaction open for up to the read timeout.
+- A slow member-service still makes each order request slow (up to connect + read timeout), even though it no longer holds a DB connection.
 - The existence check is not atomic with order creation: a member deleted right after the check still gets an order.
 - Base URL is hardcoded per environment.
 

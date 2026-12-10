@@ -44,10 +44,25 @@ class MemberClientTest {
     }
 
     @Test
-    fun `member 404 is mapped to member not found`() {
-        expectMemberLookup().andRespond(withStatus(HttpStatus.NOT_FOUND))
+    fun `member 404 with MEMBER_NOT_FOUND is mapped to member not found`() {
+        expectMemberLookup().andRespond(
+            withStatus(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""{"success":false,"data":null,"error":{"code":"MEMBER_NOT_FOUND","message":"Member was not found."}}"""),
+        )
 
         assertThrows<MemberNotFoundException> { memberClient.verifyMemberExists(1) }
+    }
+
+    @Test
+    fun `404 without MEMBER_NOT_FOUND, such as a wrong URL, is mapped to service unavailable`() {
+        expectMemberLookup().andRespond(
+            withStatus(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.TEXT_HTML)
+                .body("<html>Whitelabel Error Page</html>"),
+        )
+
+        assertThrows<MemberServiceUnavailableException> { memberClient.verifyMemberExists(1) }
     }
 
     @Test

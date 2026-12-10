@@ -26,11 +26,27 @@ class MemberClient(
                 .retrieve()
                 .toBodilessEntity()
         } catch (exception: HttpClientErrorException.NotFound) {
-            throw MemberNotFoundException()
+            if (isMemberNotFound(exception)) {
+                throw MemberNotFoundException()
+            }
+            // A 404 without MEMBER_NOT_FOUND means we hit the wrong URL or route, not a missing member.
+            log.warn("member-service returned 404 without MEMBER_NOT_FOUND. memberId={}, body={}", memberId, exception.responseBodyAsString)
+            throw MemberServiceUnavailableException(exception)
         } catch (exception: RestClientException) {
             // Connection refused, timeout or upstream 5xx: "unknown", never "not found".
             log.warn("member-service call failed. memberId={}, cause={}", memberId, exception.toString())
             throw MemberServiceUnavailableException(exception)
         }
+    }
+
+    // member-service answers with ApiResponse: {"success":false,"error":{"code":"MEMBER_NOT_FOUND",...}}
+    private fun isMemberNotFound(exception: HttpClientErrorException.NotFound): Boolean {
+        val body = runCatching { exception.getResponseBodyAs(Map::class.java) }.getOrNull()
+        val error = body?.get("error") as? Map<*, *>
+        return error?.get("code") == MEMBER_NOT_FOUND_CODE
+    }
+
+    companion object {
+        private const val MEMBER_NOT_FOUND_CODE = "MEMBER_NOT_FOUND"
     }
 }
