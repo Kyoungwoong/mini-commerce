@@ -1,7 +1,5 @@
 package com.minicommerce.commerce.order.application
 
-import com.minicommerce.commerce.member.domain.MemberNotFoundException
-import com.minicommerce.commerce.member.infrastructure.MemberRepository
 import com.minicommerce.commerce.order.domain.InvalidOrderQuantityException
 import com.minicommerce.commerce.order.domain.Order
 import com.minicommerce.commerce.order.domain.OrderItem
@@ -9,6 +7,7 @@ import com.minicommerce.commerce.order.domain.OrderNotFoundException
 import com.minicommerce.commerce.order.dto.CreateOrderRequest
 import com.minicommerce.commerce.order.dto.OrderResponse
 import com.minicommerce.commerce.order.dto.OrderSummaryResponse
+import com.minicommerce.commerce.order.infrastructure.MemberClient
 import com.minicommerce.commerce.order.infrastructure.OrderRepository
 import com.minicommerce.commerce.product.domain.ProductNotFoundException
 import com.minicommerce.commerce.product.infrastructure.ProductRepository
@@ -18,15 +17,15 @@ import org.springframework.transaction.annotation.Transactional
 @Service
 class OrderService(
     private val orderRepository: OrderRepository,
-    private val memberRepository: MemberRepository,
+    private val memberClient: MemberClient,
     private val productRepository: ProductRepository,
 ) {
 
     @Transactional
     fun create(request: CreateOrderRequest): OrderResponse {
-        if (!memberRepository.existsById(request.memberId)) {
-            throw MemberNotFoundException()
-        }
+        // Remote HTTP call before any stock change. It is not part of this DB transaction:
+        // a rollback here cannot undo anything in member-service, and member-service cannot join our transaction.
+        memberClient.verifyMemberExists(request.memberId)
 
         val orderItems = request.items.map { itemRequest ->
             if (itemRequest.quantity <= 0) {
@@ -66,9 +65,7 @@ class OrderService(
 
     @Transactional(readOnly = true)
     fun findAllByMemberId(memberId: Long): List<OrderSummaryResponse> {
-        if (!memberRepository.existsById(memberId)) {
-            throw MemberNotFoundException()
-        }
+        memberClient.verifyMemberExists(memberId)
 
         return orderRepository.findAllByMemberIdOrderByIdAsc(memberId)
             .map(OrderSummaryResponse::from)

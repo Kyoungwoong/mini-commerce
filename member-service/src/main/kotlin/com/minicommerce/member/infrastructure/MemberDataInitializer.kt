@@ -1,6 +1,6 @@
-package com.minicommerce.commerce.member.infrastructure
+package com.minicommerce.member.infrastructure
 
-import com.minicommerce.commerce.member.domain.Member
+import com.minicommerce.member.domain.Member
 import org.springframework.boot.ApplicationArguments
 import org.springframework.boot.ApplicationRunner
 import org.springframework.context.annotation.Profile

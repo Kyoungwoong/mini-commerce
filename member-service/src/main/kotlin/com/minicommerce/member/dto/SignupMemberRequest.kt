@@ -1,10 +1,13 @@
-package com.minicommerce.commerce.member.dto
+package com.minicommerce.member.dto
 
 import jakarta.validation.constraints.Email
 import jakarta.validation.constraints.NotBlank
 
-data class LoginMemberRequest(
+data class SignupMemberRequest(
     @field:Email
     @field:NotBlank
     val email: String,
+
+    @field:NotBlank
+    val name: String,
 )
