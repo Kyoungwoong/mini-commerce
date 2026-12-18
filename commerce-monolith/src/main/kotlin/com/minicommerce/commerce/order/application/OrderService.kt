@@ -13,20 +13,26 @@ import com.minicommerce.commerce.product.domain.ProductNotFoundException
 import com.minicommerce.commerce.product.infrastructure.ProductRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
 @Service
 class OrderService(
     private val orderRepository: OrderRepository,
     private val memberClient: MemberClient,
     private val productRepository: ProductRepository,
+    private val transactionTemplate: TransactionTemplate,
 ) {
 
-    @Transactional
+    // Not @Transactional on purpose. The remote member check runs first, with no DB transaction open,
+    // so a slow member-service does not hold a DB connection. It could not join our transaction anyway:
+    // a local rollback cannot undo anything in member-service.
     fun create(request: CreateOrderRequest): OrderResponse {
-        // Remote HTTP call before any stock change. It is not part of this DB transaction:
-        // a rollback here cannot undo anything in member-service, and member-service cannot join our transaction.
         memberClient.verifyMemberExists(request.memberId)
 
+        return checkNotNull(transactionTemplate.execute { createOrder(request) })
+    }
+
+    private fun createOrder(request: CreateOrderRequest): OrderResponse {
         val orderItems = request.items.map { itemRequest ->
             if (itemRequest.quantity <= 0) {
                 throw InvalidOrderQuantityException()
@@ -63,7 +69,7 @@ class OrderService(
         return OrderResponse.from(order)
     }
 
-    @Transactional(readOnly = true)
+    // Same reason as create(): check the member before any DB work. The repository query runs in its own read transaction.
     fun findAllByMemberId(memberId: Long): List<OrderSummaryResponse> {
         memberClient.verifyMemberExists(memberId)
 
