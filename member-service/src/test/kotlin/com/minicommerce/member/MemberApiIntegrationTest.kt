@@ -1,6 +1,6 @@
-package com.minicommerce.commerce.member
+package com.minicommerce.member
 
-import com.minicommerce.commerce.member.infrastructure.MemberRepository
+import com.minicommerce.member.infrastructure.MemberRepository
 import org.hamcrest.Matchers.`is`
 import org.hamcrest.Matchers.startsWith
 import org.junit.jupiter.api.BeforeEach
@@ -130,6 +130,49 @@ class MemberApiIntegrationTest(
             jsonPath("$.data.memberId", `is`(memberId.toInt()))
             jsonPath("$.data.mockAccessToken", startsWith("mock-token-"))
             jsonPath("$.data.mockAccessToken", `is`("mock-token-$memberId"))
+        }
+    }
+
+    // commerce-monolith relies on this 404 to tell "member does not exist" apart from "member-service is down".
+    @Test
+    fun `missing member returns 404`() {
+        mockMvc.get("/api/v1/members/999999")
+            .andExpect {
+                status { isNotFound() }
+                jsonPath("$.success", `is`(false))
+                jsonPath("$.error.code", `is`("MEMBER_NOT_FOUND"))
+            }
+    }
+
+    @Test
+    fun `invalid signup request returns error`() {
+        mockMvc.post("/api/v1/members") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """
+                {
+                  "email": "not-an-email",
+                  "name": ""
+                }
+            """.trimIndent()
+        }.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.success", `is`(false))
+            jsonPath("$.error.code", `is`("INVALID_REQUEST"))
+        }
+    }
+
+    @Test
+    fun `mock login with unknown email returns 404`() {
+        mockMvc.post("/api/v1/members/login") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """
+                {
+                  "email": "nobody@example.com"
+                }
+            """.trimIndent()
+        }.andExpect {
+            status { isNotFound() }
+            jsonPath("$.error.code", `is`("MEMBER_NOT_FOUND"))
         }
     }
 }

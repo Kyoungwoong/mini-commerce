@@ -1,4 +1,4 @@
-package com.minicommerce.commerce.member.dto
+package com.minicommerce.member.dto
 
 data class MockLoginResponse(
     val memberId: Long,
